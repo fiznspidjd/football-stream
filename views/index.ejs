@@ -126,6 +126,178 @@
     </section>
   </main>
 
+  <!-- SPORTS CHANNELS -->
+  <section class="mb-12">
+    <div class="flex items-center gap-3 mb-6">
+      <div class="w-3 h-3 bg-green-500 rounded-full"></div>
+      <h2 class="text-2xl font-bold">SPORTS CHANNELS</h2>
+    </div>
+
+    <div class="bg-slate-800 rounded-xl border border-slate-700 p-4">
+      <p class="text-slate-400 text-sm mb-3">
+        Choose an available sports channel
+      </p>
+
+      <select id="sports-channel"
+        class="w-full bg-slate-900 text-white border border-slate-600 rounded-lg p-3 mb-4">
+        <option value="">Loading channels...</option>
+      </select>
+
+      <div class="bg-black rounded-xl overflow-hidden">
+        <video id="sports-player"
+          controls
+          playsinline
+          class="w-full"
+          style="aspect-ratio:16/9">
+        </video>
+      </div>
+
+      <p id="sports-status" class="text-slate-400 text-sm mt-3">
+        Select a channel to start watching.
+      </p>
+
+      <p class="text-xs text-slate-500 mt-3">
+        Channel directory:
+        <a href="https://github.com/iptv-org/iptv"
+          target="_blank" rel="noopener"
+          class="text-blue-400 underline">
+          IPTV-org
+        </a>
+      </p>
+    </div>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+
+  <script>
+    (async function () {
+      const playlist =
+        'https://iptv-org.github.io/iptv/categories/sports.m3u';
+
+      const select = document.getElementById('sports-channel');
+      const video = document.getElementById('sports-player');
+      const status = document.getElementById('sports-status');
+
+      let hls = null;
+
+      function stopPlayer() {
+        if (hls) {
+          hls.destroy();
+          hls = null;
+        }
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      }
+
+      try {
+        status.textContent = 'Loading sports channels...';
+
+        const response = await fetch(playlist);
+
+        if (!response.ok) {
+          throw new Error('Could not load playlist');
+        }
+
+        const text = await response.text();
+        const lines = text.split(/\r?\n/);
+
+        let channelCount = 0;
+        let channelInfo = null;
+
+        select.innerHTML = '';
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = 'Choose a channel';
+        select.appendChild(placeholder);
+
+        for (const line of lines) {
+          if (line.startsWith('#EXTINF:')) {
+            const comma = line.lastIndexOf(',');
+            const name = comma >= 0
+              ? line.slice(comma + 1).trim()
+              : 'Sports Channel';
+
+            channelInfo = { name };
+          } else if (
+            channelInfo &&
+            line.trim().startsWith('http')
+          ) {
+            const url = line.trim();
+
+            if (!/^https?:\/\//i.test(url)) {
+              channelInfo = null;
+              continue;
+            }
+
+            const option = document.createElement('option');
+            option.value = url;
+            option.textContent = channelInfo.name;
+
+            select.appendChild(option);
+            channelCount++;
+            channelInfo = null;
+          }
+        }
+
+        status.textContent =
+          channelCount + ' channels loaded. Select one to watch.';
+
+        if (channelCount === 0) {
+          status.textContent = 'No channels found.';
+        }
+
+      } catch (error) {
+        console.error('Playlist error:', error);
+        status.textContent =
+          'Could not load channels. Please try again later.';
+        select.innerHTML =
+          '<option value="">Channels unavailable</option>';
+      }
+
+      select.addEventListener('change', function () {
+        const url = this.value;
+
+        stopPlayer();
+
+        if (!url) {
+          status.textContent = 'Select a channel.';
+          return;
+        }
+
+        status.textContent = 'Connecting to channel...';
+
+        if (window.Hls && Hls.isSupported()) {
+          hls = new Hls();
+          hls.loadSource(url);
+          hls.attachMedia(video);
+
+          hls.on(Hls.Events.MANIFEST_PARSED, function () {
+            status.textContent =
+              'Channel ready. Press Play.';
+          });
+
+          hls.on(Hls.Events.ERROR, function (event, data) {
+            if (data.fatal) {
+              status.textContent =
+                'This channel is unavailable or playback is blocked.';
+              stopPlayer();
+            }
+          });
+
+        } else if (
+          video.canPlayType('application/vnd.apple.mpegurl')
+        ) {
+          video.src = url;
+          status.textContent = 'Channel ready. Press Play.';
+        } else {
+          status.textContent =
+            'Your browser does not support this stream format.';
+        }
+      });
+    })();
+  </script>
+
   <!-- WC 2026 Winner Odds -->
   <section class="mb-8">
     <div class="flex items-center gap-3 mb-4">
