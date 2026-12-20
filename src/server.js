@@ -253,11 +253,43 @@ app.options('/proxy', (req, res) => {
 console.log('📡 HLS proxy enabled at /proxy?url=...');
 
 // Initialize database
+
 Database.init();
+
+// Fetch football fixtures automatically
+const { spawn } = require('child_process');
+
+function updateFootballFixtures() {
+  console.log('⚽ Starting automatic fixture update...');
+
+  const script = path.join(
+    __dirname,
+    '../scripts/fetch-real-fixtures.js'
+  );
+
+  const child = spawn('node', [script], {
+    env: process.env,
+    stdio: 'inherit'
+  });
+
+  child.on('error', err => {
+    console.error('Fixture process error:', err.message);
+  });
+
+  child.on('close', code => {
+    console.log('Fixture update finished with code:', code);
+  });
+}
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Football Stream running on port ${PORT}`);
   console.log(`📺 Live + Upcoming (7 days)`);
   console.log(`📊 Stats: http://localhost:${PORT}/stats`);
   console.log(`🔗 http://localhost:${PORT}`);
+
+  // First update after startup
+  updateFootballFixtures();
+
+  // Repeat every hour
+  setInterval(updateFootballFixtures, 60 * 60 * 1000);
 });
