@@ -5,11 +5,13 @@ const path = require('path');
 const dbPath = process.env.DATABASE_PATH || path.join(__dirname, '../../data/football.db');
 
 const dataDir = path.dirname(dbPath);
-
 fs.mkdirSync(dataDir, { recursive: true });
 
 const Database = require('better-sqlite3')(dbPath);
 
+function init() {
+  // Create matches table
+  Database.exec(`
     CREATE TABLE IF NOT EXISTS matches (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       home_team TEXT NOT NULL,
@@ -100,3 +102,4 @@ module.exports = {
   reportStream,
   clearOldMatches
 };
+
