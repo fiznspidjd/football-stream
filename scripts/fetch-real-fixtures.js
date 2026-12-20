@@ -10,29 +10,25 @@ const db = require('better-sqlite3')(dbPath);
 const API_URL = 'https://api.football-data.org/v4/matches';
 const UPCOMING_DAYS = 7;
 
-function fetchJSON(url, timeout = 15000) {
+function fetchJSON(url) {
   return new Promise((resolve, reject) => {
     const token = process.env.FOOTBALL_DATA_API_KEY;
 
     if (!token) {
-      return reject(new Error('Missing FOOTBALL_DATA_API_KEY'));
+      return reject(new Error('Missing API key'));
     }
 
     const req = https.get(url, {
-      timeout,
-      headers: {
-        'X-Auth-Token': token,
-        'Accept': 'application/json'
-      }
-    }, (res) => {
+      headers: { 'X-Auth-Token': token },
+      timeout: 15000
+    }, res => {
       let body = '';
 
       res.on('data', chunk => body += chunk);
+
       res.on('end', () => {
         if (res.statusCode !== 200) {
-          return reject(new Error(
-            `API HTTP ${res.statusCode}: ${body.slice(0, 300)}`
-          ));
+          return reject(new Error(`API HTTP ${res.statusCode}: ${body.slice(0, 200)}`));
         }
 
         try {
@@ -51,88 +47,86 @@ function fetchJSON(url, timeout = 15000) {
   });
 }
 
-async function fetchFixtures() {
-  const from = new Date().toISOString().slice(0, 10);
-
-  const endDate = new Date();
-  endDate.setUTCDate(endDate.getUTCDate() + UPCOMING_DAYS);
-
-  const to = endDate.toISOString().slice(0, 10);
-
-  const url = `${API_URL}?dateFrom=${from}&dateTo=${to}`;
-
-  console.log('Fetching fixtures:', from, 'to', to);
-
-  const data = await fetchJSON(url);
-
-  if (!Array.isArray(data.matches)) {
-    throw new Error('Invalid API response: matches missing');
-  }
-
-  return data.matches
-    .filter(m => {
-      return [
-        'SCHEDULED',
-        'TIMED',
-        'IN_PLAY',
-        'PAUSED'
-      ].includes(m.status);
-    })
-    .map(m => ({
-      home_team: m.homeTeam?.name || 'Unknown',
-      away_team: m.awayTeam?.name || 'Unknown',
-      league: m.competition?.name || 'Football',
-      match_time: m.utcDate,
-      status: ['IN_PLAY', 'PAUSED'].includes(m.status)
-        ? 'live'
-        : 'scheduled'
-    }));
-}
-
-function updateDatabase(fixtures) {
-  if (fixtures.length === 0) {
-    console.log('No fixtures returned. Existing database preserved.');
-    return;
-  }
-
-  const insertMatch = db.prepare(`
-    INSERT INTO matches
-    (home_team, away_team, league, match_date, status)
-    VALUES (?, ?, ?, ?, ?)
-  `);
-
-  const update = db.transaction(() => {
-    for (const f of fixtures) {
-      insertMatch.run(
-        f.home_team,
-        f.away_team,
-        f.league,
-        f.match_time,
-        f.status
-      );
-    }
-  });
-
-  update();
-
-  console.log('Saved fixtures:', fixtures.length);
-  console.log('Live:', fixtures.filter(f => f.status === 'live').length);
-  console.log('Upcoming:', fixtures.filter(f => f.status === 'scheduled').length);
-}
-
 async function main() {
   try {
-    console.log('Football Fixture Fetcher started');
+    const from = new Date().toISOString().slice(0, 10);
+    const end = new Date();
+    end.setUTCDate(end.getUTCDate() + UPCOMING_DAYS);
+    const to = end.toISOString().slice(0, 10);
 
-    const fixtures = await fetchFixtures();
+    console.log('Fetching matches:', from, to);
 
-    console.log('Fixtures received:', fixtures.length);
+    const data = await fetchJSON(
+      `${API_URL}?dateFrom=${from}&dateTo=${to}`
+    );
 
-    updateDatabase(fixtures);
+    if (!Array.isArray(data.matches)) {
+      throw new Error('Invalid API response');
+    }
 
-    console.log('Finished successfully');
+    const fixtures = data.matches.filter(m =>
+      ['SCHEDULED', 'TIMED', 'IN_PLAY', 'PAUSED'].includes(m.status)
+    );
+
+    if (fixtures.length === 0) {
+      console.log('No matches returned. Existing data preserved.');
+      return;
+    }
+
+    const findMatch = db.prepare(`
+      SELECT id FROM matches
+      WHERE home_team = ? AND away_team = ?
+      AND match_date = ? AND league = ?
+      LIMIT 1
+    `);
+
+    const insertMatch = db.prepare(`
+      INSERT INTO matches
+      (home_team, away_team, league, match_date, status)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+
+    const updateMatch = db.prepare(`
+      UPDATE matches SET status = ?
+      WHERE id = ?
+    `);
+
+    const save = db.transaction(() => {
+      let added = 0;
+      let updated = 0;
+
+      for (const m of fixtures) {
+        const home = m.homeTeam?.name || 'Unknown';
+        const away = m.awayTeam?.name || 'Unknown';
+        const league = m.competition?.name || 'Football';
+        const date = m.utcDate;
+
+        const status = ['IN_PLAY', 'PAUSED'].includes(m.status)
+          ? 'live'
+          : 'scheduled';
+
+        const existing = findMatch.get(home, away, date, league);
+
+        if (existing) {
+          updateMatch.run(status, existing.id);
+          updated++;
+        } else {
+          insertMatch.run(home, away, league, date, status);
+          added++;
+        }
+      }
+
+      console.log('New matches:', added);
+      console.log('Updated matches:', updated);
+    });
+
+    save();
+
+    console.log('Total matches received:', fixtures.length);
+    console.log('Fixture update completed.');
+
   } catch (err) {
-    console.error('Fixture fetch failed:', err.message);
+    console.error('Fixture update failed:', err.message);
     process.exitCode = 1;
   } finally {
     db.close();
