@@ -1,16 +1,15 @@
-const Database = require('better-sqlite3')('/root/football-stream/data/football.db');
+
 const fs = require('fs');
 const path = require('path');
 
-// Ensure data directory exists
-const dataDir = path.dirname('/root/football-stream/data/football.db');
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
-}
+const dbPath = process.env.DATABASE_PATH || path.join(__dirname, '../../data/football.db');
 
-function init() {
-  // Create matches table
-  Database.exec(`
+const dataDir = path.dirname(dbPath);
+
+fs.mkdirSync(dataDir, { recursive: true });
+
+const Database = require('better-sqlite3')(dbPath);
+
     CREATE TABLE IF NOT EXISTS matches (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       home_team TEXT NOT NULL,
